@@ -57,6 +57,14 @@ class WebcamContractTests(unittest.TestCase):
         self.assertIn('orientation:M7PreviewImageOrientation(self.cameraMount)', self.controller)
         self.assertIn('[control isEqual:@"cameraMount"]', self.controller)
 
+    def test_remote_control_values_are_compared_in_lower_case(self):
+        # applyRemoteControl lowercases the value, so a camelCase literal such
+        # as "landscapeInverted" could never match and the Studio was refused.
+        import re
+        self.assertIn('[value lowercaseString]', self.controller)
+        self.assertIn('[text isEqual:@"landscapeinverted"]', self.controller)
+        self.assertEqual(re.findall(r'\[text isEqual:@"[^"]*[A-Z][^"]*"\]', self.controller), [])
+
     def test_frame_rate_is_fixed_24_30_or_60_and_persists(self):
         controls = (ROOT / "iOS/M7DeviceControls.m").read_text()
         recorder = (ROOT / "iOS/M7VideoRecorder.m").read_text()

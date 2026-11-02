@@ -236,8 +236,15 @@ static NSString *M7RedactIPv4(NSString *text) {
 @end
 
 static NSString *const M7CameraMountDefaultsKey = @"dev.manual7.cameraMount";
-// Fixed capture rate in video mode (and so for recording and the webcam): 30 or 24.
+// Fixed capture rate in video mode (and so for recording and the webcam): 30, 24 or 60.
 static NSString *const M7FrameRateDefaultsKey = @"dev.manual7.frameRate";
+
+// Segment order of the FPS control: 30 (default), 24, 60.
+static NSInteger M7FrameRateForIndex(NSInteger index) { return index == 1 ? 24 : index == 2 ? 60 : 30; }
+static NSInteger M7FrameRateIndex(NSInteger fps) { return fps == 24 ? 1 : fps == 60 ? 2 : 0; }
+// The A10 has no 4:3 format above 30 fps: 60 runs on 16:9 1920x1080, so
+// crossing 30 changes the sensor format instead of only the frame duration.
+static BOOL M7FrameRateNeeds16x9(NSInteger fps) { return fps > 30; }
 
 static NSString *M7ThermalName(NSProcessInfoThermalState state) {
     switch (state) {
@@ -351,7 +358,7 @@ static UIImageOrientation M7PreviewImageOrientation(M7CameraMount mount) {
     self.cameraMount = mount >= M7CameraMountLandscape && mount <= M7CameraMountPortrait ?
         (M7CameraMount)mount : M7CameraMountLandscape;
     NSInteger savedRate = [NSUserDefaults.standardUserDefaults integerForKey:M7FrameRateDefaultsKey];
-    self.frameRate = savedRate == 24 ? 24 : 30;
+    self.frameRate = savedRate == 24 || savedRate == 60 ? savedRate : 30;
     self.webcamEncoder.frameRate = (NSUInteger)self.frameRate;
     self.pairingManager = [M7PairingManager new];
     self.remoteBindAttempts = @[];
@@ -434,9 +441,9 @@ static UIImageOrientation M7PreviewImageOrientation(M7CameraMount mount) {
     [self.videoFormat addTarget:self action:@selector(changeVideoFormat) forControlEvents:UIControlEventValueChanged];
     self.videoFormatRow = [self row:@"Reframe" control:self.videoFormat];
     self.videoFormatRow.hidden = YES;
-    self.frameRateControl = [[UISegmentedControl alloc] initWithItems:@[@"30 fps", @"24 fps"]];
-    self.frameRateControl.selectedSegmentIndex = self.frameRate == 24 ? 1 : 0;
-    self.frameRateControl.accessibilityLabel = @"Taxa de quadros fixa do vídeo e da webcam: 30 ou 24 fps";
+    self.frameRateControl = [[UISegmentedControl alloc] initWithItems:@[@"30 fps", @"24 fps", @"60 fps"]];
+    self.frameRateControl.selectedSegmentIndex = M7FrameRateIndex(self.frameRate);
+    self.frameRateControl.accessibilityLabel = @"Taxa de quadros fixa do vídeo e da webcam: 30, 24 ou 60 fps";
     [self.frameRateControl addTarget:self action:@selector(changeFrameRate) forControlEvents:UIControlEventValueChanged];
     self.frameRateRow = [self row:@"FPS" control:self.frameRateControl];
     self.frameRateRow.hidden = YES;
@@ -451,6 +458,7 @@ static UIImageOrientation M7PreviewImageOrientation(M7CameraMount mount) {
     [stack addArrangedSubview:self.sizeRow];
     [stack addArrangedSubview:self.videoFormatRow];
     [stack addArrangedSubview:self.frameRateRow];
+    [self updateReframeAvailability];
     [stack addArrangedSubview:self.trackingRow];
 
     // Rows that only apply to one mode are hidden by enableControls.
@@ -733,15 +741,18 @@ static UIImageOrientation M7PreviewImageOrientation(M7CameraMount mount) {
     CGRect bounds = self.previewView.bounds;
     CGFloat width = CGRectGetWidth(bounds), height = CGRectGetHeight(bounds);
     if (width <= 0 || height <= 0) return;
-    // The preview always shows the 4:3 sensor in portrait. The crops and the
-    // Vision center live in the buffer's normalized, top-left space, which the
-    // mount may rotate relative to the preview.
-    CGFloat masterWidth = MIN(width, height * 3.0/4.0);
-    CGFloat masterHeight = masterWidth * 4.0/3.0;
-    if (masterHeight > height) { masterHeight = height; masterWidth = height * 3.0/4.0; }
+    // The preview always shows the sensor format in portrait: 4:3, or 16:9 at
+    // 60 fps. The crops and the Vision center live in the buffer's normalized,
+    // top-left space, which the mount may rotate relative to the preview.
+    double longSide = [self.videoFormatDiagnostic[@"width"] doubleValue];
+    double shortSide = [self.videoFormatDiagnostic[@"height"] doubleValue];
+    CGFloat ratio = longSide > 0 && shortSide > 0 ? longSide / shortSide : 4.0/3.0;
+    CGFloat masterWidth = MIN(width, height / ratio);
+    CGFloat masterHeight = masterWidth * ratio;
+    if (masterHeight > height) { masterHeight = height; masterWidth = height / ratio; }
     CGRect master = CGRectMake((width-masterWidth)/2.0, (height-masterHeight)/2.0,
         masterWidth, masterHeight);
-    CGSize buffer = self.cameraMount == M7CameraMountPortrait ? CGSizeMake(3, 4) : CGSizeMake(4, 3);
+    CGSize buffer = self.cameraMount == M7CameraMountPortrait ? CGSizeMake(1, ratio) : CGSizeMake(ratio, 1);
     CGPoint center = self.trackingSwitch.on ? self.trackingCenter : CGPointMake(.5, .5);
     CGRect (^bufferCrop)(CGSize) = ^CGRect(CGSize target) {
         CGRect crop = M7WebcamCropRect(buffer, target, center);  // Core Image: bottom-left origin.
@@ -970,7 +981,7 @@ static UIImageOrientation M7PreviewImageOrientation(M7CameraMount mount) {
         @"raw":@(self.rawSwitch.on), @"jpegLongEdge":@(self.jpegLongEdge),
         @"videoFormat":videoNames[videoIndex], @"tracking":@(self.trackingSwitch.on),
         @"webcam":@(self.webcamSwitch.on), @"webcamFormat":webcamNames[webcamIndex],
-        @"cameraMount":mountName, @"frameRate":@(self.frameRate),
+        @"cameraMount":mountName, @"frameRate":@(self.frameRate), @"videoFormats":[self allowedReframeNames],
         @"peaking":@(self.peakingSwitch.on), @"peakingThreshold":@(self.thresholdSlider.value),
         @"videoRecording":@(self.videoRecording), @"videoProcessing":@(self.videoProcessing),
         @"captureBusy":@(self.captureBusy), @"rawCaptureWaiting":@(self.rawCaptureWaiting),
@@ -1033,7 +1044,7 @@ static UIImageOrientation M7PreviewImageOrientation(M7CameraMount mount) {
     if ([method isEqual:@"GET"] && [path isEqual:@"/v1/state"]) {
         dispatch_async(dispatch_get_main_queue(), ^{
             [self remoteStateWithCompletion:^(NSDictionary *state) {
-                finish(200, @{ @"ok":@YES, @"version":@"0.7.10", @"state":state });
+                finish(200, @{ @"ok":@YES, @"version":@"0.7.11", @"state":state });
             }];
         });
         return;
@@ -1178,6 +1189,11 @@ static UIImageOrientation M7PreviewImageOrientation(M7CameraMount mount) {
         if (!self.videoFormat.enabled) { if (error) *error = @"Reframe está indisponível fora do modo Vídeo pronto."; return nil; }
         NSInteger index = [text isEqual:@"horizontal"] ? 0 : [text isEqual:@"vertical"] ? 1 : [text isEqual:@"both"] ? 2 : -1;
         if (index < 0) { if (error) *error = @"videoFormat aceita horizontal, vertical ou both."; return nil; }
+        if (![self reframeAllowsIndex:index]) {
+            if (error) *error = [NSString stringWithFormat:@"A 60 fps o master é 16:9 e o Reframe fica só em %@.",
+                [self allowedReframeNames].firstObject];
+            return nil;
+        }
         self.videoFormat.selectedSegmentIndex = index; [self changeVideoFormat];
         return @{ @"control":control, @"value":text };
     }
@@ -1212,13 +1228,17 @@ static UIImageOrientation M7PreviewImageOrientation(M7CameraMount mount) {
     }
     if ([control isEqual:@"frameRate"]) {
         NSInteger fps = number ? number.integerValue : text.integerValue;
-        if (fps != 24 && fps != 30) { if (error) *error = @"frameRate aceita 24 ou 30."; return nil; }
+        if (fps != 24 && fps != 30 && fps != 60) { if (error) *error = @"frameRate aceita 24, 30 ou 60."; return nil; }
         if (self.videoRecording || self.videoProcessing) {
             if (error) *error = @"Pare a gravação antes de alterar frameRate.";
             return nil;
         }
+        if (M7FrameRateNeeds16x9(fps) != M7FrameRateNeeds16x9(self.frameRate) && (self.webcamRequested || self.webcamEnabled)) {
+            if (error) *error = @"Pare a webcam antes de trocar para ou de 60 fps: o formato do sensor muda.";
+            return nil;
+        }
         BOOL changed = self.frameRate != fps;
-        self.frameRateControl.selectedSegmentIndex = fps == 24 ? 1 : 0;
+        self.frameRateControl.selectedSegmentIndex = M7FrameRateIndex(fps);
         if (changed) [self changeFrameRate];
         return @{ @"control":control, @"value":@(fps), @"changed":@(changed) };
     }
@@ -1337,7 +1357,7 @@ static UIImageOrientation M7PreviewImageOrientation(M7CameraMount mount) {
     if (!events) { events = [NSMutableArray new]; self.captureTrace[@"events"] = events; }
     [events addObject:@{@"stage":stage, @"time":@(NSDate.date.timeIntervalSince1970), @"details":details ?: @{}}];
     if (events.count > 24) [events removeObjectAtIndex:0];
-    self.captureTrace[@"version"] = @"0.7.10";
+    self.captureTrace[@"version"] = @"0.7.11";
     self.captureTrace[@"controllerID"] = self.controllerID;
     self.captureTrace[@"sessionID"] = self.sessionID;
     self.captureTrace[@"processID"] = @(getpid());
@@ -1507,7 +1527,7 @@ static UIImageOrientation M7PreviewImageOrientation(M7CameraMount mount) {
     diagnostic[@"systemVersion"] = UIDevice.currentDevice.systemVersion;
     diagnostic[@"rawFormats"] = self.photoOutput.availableRawPhotoPixelFormatTypes;
     diagnostic[@"rawCompatibility"] = rawCompatibility;
-    diagnostic[@"version"] = @"0.7.10";
+    diagnostic[@"version"] = @"0.7.11";
     self.lensDiagnostic = diagnostic;
     [self prepareRAWPipeline];
     [self.storage writeJSON:diagnostic filename:@"diagnostico.json" error:nil];
@@ -1733,48 +1753,162 @@ static UIImageOrientation M7PreviewImageOrientation(M7CameraMount mount) {
         @"h264":@{ @"available":@(self.webcamEncoder.h264Available),
             @"status":@(self.webcamEncoder.h264Status), @"route":@"/v1/webcam.h264",
             @"width":@(h264Size.width), @"height":@(h264Size.height),
-            @"bitRate":@(M7WebcamH264BitRate(h264Size)) } };
+            @"bitRate":@(M7WebcamH264BitRateForFrameRate(h264Size, (NSUInteger)self.frameRate)) } };
 }
 
 // Main queue. A recording keeps one rate from start to finish; the webcam
-// simply follows on its next frame. Only the frame duration changes, so the
-// format, manual exposure and focus stay as they are.
+// simply follows on its next frame. Between 24 and 30 only the frame duration
+// changes, so the format, manual exposure and focus stay as they are. To or
+// from 60 the format itself changes (16:9 on the A10): exposure and focus are
+// carried over, and the webcam must be off because the frame size changes.
 - (void)changeFrameRate {
-    NSInteger fps = self.frameRateControl.selectedSegmentIndex == 1 ? 24 : 30;
+    NSInteger fps = M7FrameRateForIndex(self.frameRateControl.selectedSegmentIndex);
     if (self.videoRecording || self.videoProcessing) {
-        self.frameRateControl.selectedSegmentIndex = self.frameRate == 24 ? 1 : 0;
+        self.frameRateControl.selectedSegmentIndex = M7FrameRateIndex(self.frameRate);
         [self message:@"Pare a gravação antes de mudar o FPS."];
         return;
     }
     if (fps == self.frameRate) return;
     NSInteger previous = self.frameRate;
+    BOOL formatChange = M7FrameRateNeeds16x9(fps) != M7FrameRateNeeds16x9(previous);
+    if (formatChange && (self.webcamRequested || self.webcamEnabled)) {
+        self.frameRateControl.selectedSegmentIndex = M7FrameRateIndex(previous);
+        [self message:@"Pare a webcam antes de trocar para ou de 60 fps: o formato do sensor muda."];
+        return;
+    }
     [self setFrameRateValue:fps];
+    [self updateReframeAvailability];
+    if (formatChange && self.videoModeActive) {
+        [self enableControls:NO];
+        self.peakingView.image = nil;
+    }
     dispatch_async(self.sessionQueue, ^{
         NSError *error = nil;
-        BOOL live = self.videoModeActive;
-        BOOL applied = !live || [self.controls applyFrameRate:fps error:&error];
-        if (applied && live && self.videoFormatDiagnostic) {
+        NSDictionary *restored = nil;
+        BOOL live = self.videoModeActive && self.configured;
+        BOOL applied = !live ? YES : formatChange ?
+            [self reconfigureVideoFormatForFrameRate:fps restored:&restored error:&error] :
+            [self.controls applyFrameRate:fps error:&error];
+        if (applied && live && !formatChange && self.videoFormatDiagnostic) {
             NSMutableDictionary *format = [self.videoFormatDiagnostic mutableCopy];
             format[@"fps"] = @(fps);
             self.videoFormatDiagnostic = format;
         }
         [self recordSessionEvent:@"frameRateChanged" details:@{ @"fps":@(fps), @"previous":@(previous),
-            @"live":@(live), @"applied":@(applied), @"error":M7ErrorDetails(error) }];
-        if (applied) return;
+            @"live":@(live), @"formatChange":@(formatChange), @"applied":@(applied),
+            @"videoFormat":self.videoFormatDiagnostic ?: @{}, @"restored":restored ?: @{},
+            @"error":M7ErrorDetails(error) }];
+        if (applied) {
+            if (live && formatChange && [restored[@"clampedShutter"] boolValue])
+                [self message:fps == 60 ? @"60 fps em 16:9: obturador ajustado ao limite de 1/60." :
+                    @"Formato 4:3 restaurado; obturador ajustado aos limites do formato."];
+            dispatch_async(dispatch_get_main_queue(), ^{ [self updateReframeGuide]; });
+            return;
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             [self setFrameRateValue:previous];
+            [self updateReframeAvailability];
+            [self updateReframeGuide];
             [self message:error.localizedDescription ?: @"Não foi possível mudar o FPS."];
         });
     });
     [self message:fps == 24 ? @"24 fps fixos, visual de cinema. Para o borrão natural, use obturador perto de 1/50." :
+        fps == 60 ? @"60 fps fixos em 16:9 (1920 × 1080). Obturador até 1/60; Reframe só no formato nativo." :
         @"30 fps fixos."];
+}
+
+// sessionQueue only, in video mode. Swaps the sensor format for one that runs
+// at fps and carries the current exposure and focus over to it.
+- (BOOL)reconfigureVideoFormatForFrameRate:(NSInteger)fps restored:(NSDictionary **)restored error:(NSError **)error {
+    NSDictionary *snapshot = [self.controls exposureFocusSnapshot];
+    NSDictionary *format = nil;
+    @try {
+        [self.session beginConfiguration];
+        format = [self.controls configureVideoFormatAtFPS:fps error:error];
+        [self.session commitConfiguration];
+    } @catch (NSException *exception) {
+        @try { [self.session commitConfiguration]; } @catch (__unused NSException *ignored) {}
+        if (error) *error = [self captureExceptionError:exception];
+        format = nil;
+    }
+    if (!format) return NO;
+    self.videoFormatDiagnostic = format;
+    NSUInteger exposureRevision = ++self.exposureRevision, focusRevision = ++self.focusRevision;
+    self.pendingExposure = YES; self.pendingFocus = YES;
+    __weak typeof(self) weakSelf = self;
+    NSDictionary *applied = [self.controls restoreExposureFocus:snapshot completion:^{
+        typeof(self) owner = weakSelf; if (!owner) return;
+        dispatch_async(owner.sessionQueue, ^{
+            if (owner.exposureRevision == exposureRevision) owner.pendingExposure = NO;
+            if (owner.focusRevision == focusRevision) owner.pendingFocus = NO;
+        });
+    }];
+    if (restored) *restored = applied;
+    [self publishLimitsForActiveFormatWithExposure:applied];
+    return YES;
+}
+
+// sessionQueue only. The new format has its own ISO and shutter limits; the
+// sliders follow them and show the exposure that was carried over.
+- (void)publishLimitsForActiveFormatWithExposure:(NSDictionary *)applied {
+    AVCaptureDevice *device = self.input.device;
+    NSMutableDictionary *limits = [self.controls.capabilities mutableCopy];
+    CMVideoDimensions native = device.activeFormat.highResolutionStillImageDimensions;
+    limits[@"nativeWidth"] = @(native.width); limits[@"nativeHeight"] = @(native.height);
+    double seconds = applied[@"seconds"] ? [applied[@"seconds"] doubleValue] : CMTimeGetSeconds(device.exposureDuration);
+    double iso = applied[@"ISO"] ? [applied[@"ISO"] doubleValue] : device.ISO;
+    int selected = 0;
+    m7_shutter_nearest(seconds, CMTimeGetSeconds(device.activeFormat.minExposureDuration),
+        CMTimeGetSeconds(device.activeFormat.maxExposureDuration), &selected);
+    float isoPosition = (log(iso) - log(device.activeFormat.minISO)) /
+        fmax(1e-9, log(device.activeFormat.maxISO) - log(device.activeFormat.minISO));
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self.limits = limits;
+        self.isoSlider.value = isoPosition;
+        self.shutterSlider.minimumValue = [limits[@"firstShutterIndex"] intValue];
+        self.shutterSlider.maximumValue = [limits[@"lastShutterIndex"] intValue];
+        self.shutterSlider.value = selected;
+        if (applied[@"lensPosition"]) self.focusSlider.value = [applied[@"lensPosition"] floatValue];
+        self.evStepper.minimumValue = ceil([limits[@"minEV"] doubleValue] * 3);
+        self.evStepper.maximumValue = floor([limits[@"maxEV"] doubleValue] * 3);
+    });
 }
 
 - (void)setFrameRateValue:(NSInteger)fps {
     self.frameRate = fps;
     self.webcamEncoder.frameRate = (NSUInteger)fps;
-    self.frameRateControl.selectedSegmentIndex = fps == 24 ? 1 : 0;
+    self.frameRateControl.selectedSegmentIndex = M7FrameRateIndex(fps);
     [NSUserDefaults.standardUserDefaults setInteger:fps forKey:M7FrameRateDefaultsKey];
+}
+
+// Reframe index (0 = 16:9, 1 = 9:16, 2 = both) that is native to the master at
+// 60 fps: the 16:9 master is 1920x1080 in landscape and 1080x1920 in portrait.
+- (NSInteger)nativeReframeIndex {
+    return self.cameraMount == M7CameraMountPortrait ? 1 : 0;
+}
+
+// At 60 fps the crosswise crop would be 608x1080 (or 1080x608): too soft to
+// offer, so only the Reframe native to the mount stays available.
+- (BOOL)reframeAllowsIndex:(NSInteger)index {
+    return !M7FrameRateNeeds16x9(self.frameRate) || index == [self nativeReframeIndex];
+}
+
+- (NSArray<NSString *> *)allowedReframeNames {
+    NSArray *names = @[@"horizontal", @"vertical", @"both"];
+    NSMutableArray *allowed = [NSMutableArray new];
+    for (NSInteger index = 0; index < 3; ++index)
+        if ([self reframeAllowsIndex:index]) [allowed addObject:names[index]];
+    return allowed;
+}
+
+// Main queue.
+- (void)updateReframeAvailability {
+    for (NSInteger index = 0; index < 3; ++index)
+        [self.videoFormat setEnabled:[self reframeAllowsIndex:index] forSegmentAtIndex:index];
+    if (![self reframeAllowsIndex:self.videoFormat.selectedSegmentIndex]) {
+        self.videoFormat.selectedSegmentIndex = [self nativeReframeIndex];
+        [self changeVideoFormat];
+    }
 }
 
 // Main queue. Rotating the data output while a webcam client or the video
@@ -1794,6 +1928,7 @@ static UIImageOrientation M7PreviewImageOrientation(M7CameraMount mount) {
     // The tracked center belongs to the previous buffer orientation.
     self.trackingCenter = CGPointMake(.5, .5);
     self.peakingView.image = nil;
+    [self updateReframeAvailability];
     [self updateReframeGuide];
     dispatch_async(self.sessionQueue, ^{
         AVCaptureConnection *connection = [self.videoOutput connectionWithMediaType:AVMediaTypeVideo];
@@ -2019,7 +2154,8 @@ static UIImageOrientation M7PreviewImageOrientation(M7CameraMount mount) {
     self.trackingRow.hidden = !video;
     [self updateReframeGuide];
     [self enableControls:NO];
-    [self message:video ? @"Configurando vídeo 4:3 a 30 fps…" : @"Voltando ao modo de fotografia…"];
+    [self message:video ? [NSString stringWithFormat:@"Configurando vídeo %@ a %ld fps…",
+        M7FrameRateNeeds16x9(self.frameRate) ? @"16:9" : @"4:3", (long)self.frameRate] : @"Voltando ao modo de fotografia…"];
     dispatch_async(self.sessionQueue, ^{ [self configureSessionForVideo:video]; });
 }
 
@@ -2122,9 +2258,11 @@ static UIImageOrientation M7PreviewImageOrientation(M7CameraMount mount) {
         self.trackingRow.hidden = !(selected && video);
         [self updateReframeGuide];
         [self message:!selected ? error.localizedDescription ?: @"Falha ao configurar o modo." :
-            video ? (![self.videoFormatDiagnostic[@"fourThirds"] boolValue] ?
+            video ? (![self.videoFormatDiagnostic[@"fourThirds"] boolValue] && !M7FrameRateNeeds16x9(self.frameRate) ?
                 @"Vídeo pronto em formato alternativo; o relatório registra a geometria." :
-                (audioAdded ? @"Vídeo pronto: master 4:3 com áudio." : @"Vídeo pronto sem áudio; permissão ou entrada indisponível.")) :
+                (audioAdded ? [NSString stringWithFormat:@"Vídeo pronto: master %@ a %ld fps com áudio.",
+                    self.videoFormatDiagnostic[@"aspect"] ?: @"4:3", (long)self.frameRate] :
+                    @"Vídeo pronto sem áudio; permissão ou entrada indisponível.")) :
             @"Fotografia pronta."];
     });
 }
@@ -2391,7 +2529,7 @@ static UIImageOrientation M7PreviewImageOrientation(M7CameraMount mount) {
     [events addObject:@{@"stage":stage, @"time":@(NSDate.date.timeIntervalSince1970),
         @"details":M7JSONSnapshot(details ?: @{})}];
     if (events.count > 80) [events removeObjectAtIndex:0];
-    self.videoTrace[@"version"] = @"0.7.10";
+    self.videoTrace[@"version"] = @"0.7.11";
     self.videoTrace[@"controllerID"] = self.controllerID;
     self.videoTrace[@"sessionID"] = self.sessionID;
     self.videoTrace[@"processID"] = @(getpid());
@@ -2490,8 +2628,9 @@ static UIImageOrientation M7PreviewImageOrientation(M7CameraMount mount) {
     [self beginVideoBackgroundTask];
     [self recordVideoStage:@"waitingForFirstFrame" details:@{@"masterPath":master.path ?: @"",
         @"trackingEnabled":@(self.trackingEnabled)}];
-    [self message:self.trackingEnabled ? @"Gravando master 4:3 com rastreamento…"
-        : @"Gravando master 4:3… controles manuais permanecem ativos."];
+    NSString *aspect = self.videoFormatDiagnostic[@"aspect"] ?: @"4:3";
+    [self message:self.trackingEnabled ? [NSString stringWithFormat:@"Gravando master %@ com rastreamento…", aspect]
+        : [NSString stringWithFormat:@"Gravando master %@… controles manuais permanecem ativos.", aspect]];
 }
 
 - (void)stopVideoRecordingReason:(NSString *)reason error:(NSError *)initialError {
@@ -2669,6 +2808,7 @@ static UIImageOrientation M7PreviewImageOrientation(M7CameraMount mount) {
 
 - (void)capture {
     NSInteger mode = self.videoFormat.selectedSegmentIndex;
+    if (![self reframeAllowsIndex:mode]) mode = [self nativeReframeIndex];
     if (self.videoModeActive) {
         dispatch_async(self.sessionQueue, ^{
             if (self.videoRecording) [self stopVideoRecordingReason:@"user" error:nil];
@@ -3109,7 +3249,7 @@ static UIImageOrientation M7PreviewImageOrientation(M7CameraMount mount) {
         [pendingVideoDetails addObject:@{@"label":item[@"label"] ?: @"", @"file":url ? M7VideoFileDetails(url) : @{}}];
     }
     NSDictionary *diagnostic = @{@"reportID":NSUUID.UUID.UUIDString, @"reportOrigin":origin, @"reportCreatedAt":@(NSDate.date.timeIntervalSince1970),
-        @"lastComparison":comparison, @"sessionEvents":self.sessionEvents ?: @[], @"version":@"0.7.10", @"statusOnScreen":visibleStatus, @"sessionNow":[self sessionDiagnostic],
+        @"lastComparison":comparison, @"sessionEvents":self.sessionEvents ?: @[], @"version":@"0.7.11", @"statusOnScreen":visibleStatus, @"sessionNow":[self sessionDiagnostic],
         @"lastVideo":self.videoTrace ?: @{}, @"videoWriterNow":writer, @"videoFormat":self.videoFormatDiagnostic ?: @{},
         @"trackingNow":@{ @"enabled":@(self.trackingEnabled), @"state":tracker },
         @"webcam":[self webcamSnapshot],
@@ -3146,7 +3286,7 @@ static UIImageOrientation M7PreviewImageOrientation(M7CameraMount mount) {
     NSString *identifier = diagnostic[@"reportID"] ?: @"";
     NSString *shortID = [identifier substringToIndex:MIN((NSUInteger)8, identifier.length)];
     BOOL automatic = [diagnostic[@"reportOrigin"] isEqual:@"explicitDNGTest"];
-    NSString *title = [NSString stringWithFormat:@"%@ · %@ · M7 0.7.10", automatic ? @"Teste RAW DNG" : @"Estado atual", shortID];
+    NSString *title = [NSString stringWithFormat:@"%@ · %@ · M7 0.7.11", automatic ? @"Teste RAW DNG" : @"Estado atual", shortID];
     dispatch_async(dispatch_get_main_queue(), ^{
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:text preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:revealed ? @"Copiar diagnóstico com IPs" : @"Copiar diagnóstico"
@@ -3197,7 +3337,7 @@ static UIImageOrientation M7PreviewImageOrientation(M7CameraMount mount) {
                 files.count ? @"Selecione uma foto para compartilhar ou adicionar ao Fotos." :
                 pending ? @"Há uma foto aguardando inclusão no Fotos. Não encerre a Câmera." :
                 @"Sem cópias locais. Capturas confirmadas ficam no app Fotos; o resultado aparece em Ver diagnóstico.";
-            UIAlertController *menu = [UIAlertController alertControllerWithTitle:@"Exportar · M7 0.7.10" message:message preferredStyle:UIAlertControllerStyleActionSheet];
+            UIAlertController *menu = [UIAlertController alertControllerWithTitle:@"Exportar · M7 0.7.11" message:message preferredStyle:UIAlertControllerStyleActionSheet];
             [menu addAction:[UIAlertAction actionWithTitle:@"Ver diagnóstico" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) { [self showDiagnostic]; }]];
             if (!videoMode) [menu addAction:[UIAlertAction actionWithTitle:@"Testar RAW DNG explícito" style:UIAlertActionStyleDefault
                 handler:^(__unused UIAlertAction *action) { [self runRAWComparison]; }]];

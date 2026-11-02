@@ -88,6 +88,8 @@ Os valores valem para H.264; o MJPEG continua em 1280 × 720 / 720 × 1280. A mo
 
 O modo Vídeo trava o sensor numa taxa fixa: **30 fps** (padrão) ou **24 fps**, para um visual de cinema. A escolha fica em **Captura → FPS** no iPhone e em **Captura e enquadramento → Taxa de quadros** no Studio, é lembrada e vale para a gravação, o Reframe e a webcam. Ela muda na hora, inclusive com a webcam transmitindo: o H.264 recomeça num keyframe e o FFmpeg segue a nova cadência sozinho (`-fps_mode passthrough`). Durante uma gravação a troca fica bloqueada, para o arquivo manter uma única taxa. Com 24 fps, o obturador perto de 1/50 (regra dos 180°) dá o borrão de movimento natural do cinema. Remotamente: `python3 tools/manual7_remote.py set frameRate 24`.
 
+A 0.7.11 acrescenta **60 fps**. O sensor do A10 só chega a 60 fps em 16:9, então a webcam passa a sair de um quadro 1920 × 1080 (1080 × 1920 em Retrato): o formato nativo da montagem continua em 1920 × 1080 H.264, e o cruzado sai em 720p. Trocar para ou de 60 muda o tamanho do quadro e por isso exige a webcam desligada: desligue-a, escolha 60 e ligue-a de novo. O H.264 a 60 fps usa cerca de 9,3 Mbit/s em 1080p; o FFmpeg segue a cadência sozinho.
+
 ### H.264
 
 Quando o M7 oferece `/v1/webcam.h264`, `webcam-feed` usa H.264 automaticamente (`--codec auto`). O encoder do iPhone roda em tempo real, sem B-frames, com keyframe a cada 2 s e a cerca de 0,1 bit por pixel: 2,8 Mbit/s em 1280 × 720 e 6,2 Mbit/s em 1080 × 1920, uma fração do MJPEG. As dimensões dependem da montagem (tabela acima): o formato que coincide com a montagem sai no recorte nativo e o cruzado fica em 720p, sem ampliação. O H.264 já chega em BT.709 de faixa limitada, então o FFmpeg não precisa do `zscale`. `--codec mjpeg` força o caminho anterior.

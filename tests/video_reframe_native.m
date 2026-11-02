@@ -120,8 +120,14 @@ int main(void) {
         NSURL *fixture24 = MakeFixture(cinema, 24);
         CheckExport(fixture24, cinema, M7VideoFrameHorizontal, NO, 24);
         CheckExport(fixture24, cinema, M7VideoFrameVertical, YES, 24);
+        // 60 fps: the master is 16:9 and only the native 16:9 Reframe is offered.
+        NSURL *sixty = [directory URLByAppendingPathComponent:@"60fps" isDirectory:YES];
+        assert([NSFileManager.defaultManager createDirectoryAtURL:sixty
+            withIntermediateDirectories:YES attributes:nil error:nil]);
+        NSURL *fixture60 = MakeFixture(sixty, 60);
+        CheckExport(fixture60, sixty, M7VideoFrameHorizontal, NO, 60);
         assert([NSFileManager.defaultManager removeItemAtURL:directory error:nil]);
-        puts("Video reframe: centered/tracked transforms and real 16:9/9:16 AVFoundation exports at 30 and 24 fps passed.");
+        puts("Video reframe: centered/tracked transforms and real 16:9/9:16 AVFoundation exports at 30, 24 and 60 fps passed.");
     }
     return 0;
 }

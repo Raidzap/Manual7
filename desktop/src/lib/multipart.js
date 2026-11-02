@@ -1,8 +1,9 @@
 "use strict";
 
 const MAX_BUFFERED_BYTES = 8 * 1024 * 1024;
-// A GOP is at most 2 s at 30 fps on the iPhone; the cap only guards memory.
-const MAX_CACHED_PARTS = 90;
+// A GOP is at most 2 s on the iPhone, 120 frames at 60 fps; the cap only
+// guards memory, with room for a late keyframe.
+const MAX_CACHED_PARTS = 150;
 
 function boundaryFromContentType(value) {
   const match = /boundary=("?)([^";]+)\1/i.exec(String(value || ""));

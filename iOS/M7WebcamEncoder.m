@@ -29,7 +29,14 @@ CGPoint M7CameraMountDevicePoint(M7CameraMount mount, CGPoint point) {
 // About 0.1 bit per pixel at 30 fps: 2.8 Mbit/s for 720p, 6.2 Mbit/s for
 // 1080x1920. A fraction of the MJPEG stream it replaces.
 int32_t M7WebcamH264BitRate(CGSize size) {
-    return (int32_t)MAX(1000000.0, round(size.width * size.height * M7WebcamTargetFPS * .1));
+    return M7WebcamH264BitRateForFrameRate(size, M7WebcamTargetFPS);
+}
+
+// 24 fps keeps the 30 fps budget; 60 fps gets half again (9.3 Mbit/s at
+// 1080p), since consecutive frames differ less.
+int32_t M7WebcamH264BitRateForFrameRate(CGSize size, NSUInteger fps) {
+    double scale = fps > M7WebcamTargetFPS ? 1.5 : 1.0;
+    return (int32_t)MAX(1000000.0, round(size.width * size.height * M7WebcamTargetFPS * .1 * scale));
 }
 
 NSData *M7WebcamAnnexBFromSampleBuffer(CMSampleBufferRef sample, BOOL *keyframe) {
@@ -172,7 +179,7 @@ CGPoint M7WebcamDevicePoint(CGSize source, CGSize target, CGPoint center, CGPoin
     OSStatus status = VTCompressionSessionCreate(kCFAllocatorDefault, width, height,
         kCMVideoCodecType_H264, NULL, (__bridge CFDictionaryRef)attributes, NULL, NULL, NULL, &session);
     if (status != noErr || !session) { [self disableH264:status]; return NO; }
-    int32_t bitRate = M7WebcamH264BitRate(size);
+    int32_t bitRate = M7WebcamH264BitRateForFrameRate(size, fps);
     NSDictionary *properties = @{
         (id)kVTCompressionPropertyKey_RealTime:@YES,
         (id)kVTCompressionPropertyKey_ProfileLevel:(id)kVTProfileLevel_H264_High_AutoLevel,

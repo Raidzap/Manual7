@@ -57,15 +57,15 @@ class WebcamContractTests(unittest.TestCase):
         self.assertIn('orientation:M7PreviewImageOrientation(self.cameraMount)', self.controller)
         self.assertIn('[control isEqual:@"cameraMount"]', self.controller)
 
-    def test_frame_rate_is_fixed_24_or_30_and_persists(self):
+    def test_frame_rate_is_fixed_24_30_or_60_and_persists(self):
         controls = (ROOT / "iOS/M7DeviceControls.m").read_text()
         recorder = (ROOT / "iOS/M7VideoRecorder.m").read_text()
         reframe = (ROOT / "iOS/M7VideoReframe.m").read_text()
         encoder = (ROOT / "iOS/M7WebcamEncoder.m").read_text()
-        self.assertIn('self.frameRate = savedRate == 24 ? 24 : 30;', self.controller)
+        self.assertIn('self.frameRate = savedRate == 24 || savedRate == 60 ? savedRate : 30;', self.controller)
         self.assertIn('setInteger:fps forKey:M7FrameRateDefaultsKey', self.controller)
         self.assertIn('[control isEqual:@"frameRate"]', self.controller)
-        self.assertIn('@"frameRate aceita 24 ou 30."', self.controller)
+        self.assertIn('@"frameRate aceita 24, 30 ou 60."', self.controller)
         # Video mode, recording and the webcam all use the chosen rate.
         self.assertIn('configureVideoFormatAtFPS:self.frameRate', self.controller)
         self.assertNotIn('configureVideoFormatAtFPS:30', self.controller)
@@ -81,6 +81,35 @@ class WebcamContractTests(unittest.TestCase):
                       '    device.activeVideoMaxFrameDuration = frameDuration;', controls)
         self.assertIn('if (self.videoRecording || self.videoProcessing) {\n'
                       '        self.frameRateControl.selectedSegmentIndex', self.controller)
+
+    def test_sixty_fps_swaps_to_16x9_and_keeps_manual_settings(self):
+        controls = (ROOT / "iOS/M7DeviceControls.m").read_text()
+        recorder = (ROOT / "iOS/M7VideoRecorder.m").read_text()
+        encoder = (ROOT / "iOS/M7WebcamEncoder.m").read_text()
+        self.assertIn('@[@"30 fps", @"24 fps", @"60 fps"]', self.controller)
+        # Crossing 30 fps changes the format; exposure and focus are carried over.
+        self.assertIn('static BOOL M7FrameRateNeeds16x9(NSInteger fps) { return fps > 30; }', self.controller)
+        self.assertIn('[self reconfigureVideoFormatForFrameRate:fps restored:&restored error:&error]', self.controller)
+        self.assertIn('NSDictionary *snapshot = [self.controls exposureFocusSnapshot];', self.controller)
+        self.assertIn('[self.controls restoreExposureFocus:snapshot completion:', self.controller)
+        self.assertIn('[self publishLimitsForActiveFormatWithExposure:applied];', self.controller)
+        self.assertIn('if (CMTimeCompare(duration, f.maxExposureDuration) > 0) { duration = f.maxExposureDuration; clampedShutter = YES; }',
+                      controls)
+        # The frame size changes, so the webcam must be off for that swap.
+        self.assertEqual(self.controller.count('Pare a webcam antes de trocar para ou de 60 fps'), 2)
+        # Binned slow-motion formats lose ties to the plain 60 fps one.
+        self.assertIn('score == bestFallbackScore && maxRate < bestFallbackMaxRate', controls)
+        # Only the Reframe native to the mount stays available at 60 fps.
+        self.assertIn('return !M7FrameRateNeeds16x9(self.frameRate) || index == [self nativeReframeIndex];', self.controller)
+        self.assertIn('@"videoFormats":[self allowedReframeNames]', self.controller)
+        self.assertIn('if (![self reframeAllowsIndex:mode]) mode = [self nativeReframeIndex];', self.controller)
+        self.assertIn('CGFloat ratio = longSide > 0 && shortSide > 0 ? longSide / shortSide : 4.0/3.0;', self.controller)
+        # 60 fps gets half again the bit budget in the recorder and the webcam.
+        self.assertIn('pixels * 6 * (self.frameRate > 30 ? 3 : 2) / 2', recorder)
+        self.assertIn('M7WebcamH264BitRateForFrameRate(size, fps)', encoder)
+        # A 2 s GOP is 120 frames at 60 fps; the Studio cache must hold it.
+        multipart = (ROOT / "desktop/src/lib/multipart.js").read_text()
+        self.assertIn('const MAX_CACHED_PARTS = 150;', multipart)
 
     def test_webcam_slows_down_when_the_iphone_is_hot(self):
         self.assertIn('NSProcessInfoThermalStateDidChangeNotification', self.controller)

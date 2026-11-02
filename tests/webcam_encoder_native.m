@@ -104,6 +104,9 @@ int main(void) {
         CGPoint portraitCorner = M7CameraMountDevicePoint(M7CameraMountPortrait, CGPointMake(0, 0));
         AssertNear(portraitCorner.x, 0); AssertNear(portraitCorner.y, 1);
         assert(M7WebcamH264BitRate(CGSizeMake(1080, 1920)) > M7WebcamH264BitRate(CGSizeMake(1280, 720)));
+        assert(M7WebcamH264BitRateForFrameRate(CGSizeMake(1920, 1080), 24) == M7WebcamH264BitRate(CGSizeMake(1920, 1080)));
+        assert(M7WebcamH264BitRateForFrameRate(CGSizeMake(1920, 1080), 60) ==
+            M7WebcamH264BitRate(CGSizeMake(1920, 1080)) * 3 / 2);
         assert(M7WebcamAnnexBFromSampleBuffer(NULL, NULL) == nil);
 
         // CI runners may lack an H.264 encoder; then the instance must say so.
@@ -132,6 +135,12 @@ int main(void) {
                 normalizedCenter:CGPointMake(.5, .5) presentationTime:CMTimeMake(6, 24)
                 forceKeyframe:NO keyframe:&keyframe error:&error];
             assert(cinema.length && keyframe && FirstNALType(cinema) == 7);
+            // 60 fps rebuilds it again, also starting on a keyframe.
+            encoder.frameRate = 60;
+            NSData *sixty = [encoder H264AccessUnitForPixelBuffer:pixel vertical:YES
+                normalizedCenter:CGPointMake(.5, .5) presentationTime:CMTimeMake(8, 60)
+                forceKeyframe:NO keyframe:&keyframe error:&error];
+            assert(sixty.length && keyframe && FirstNALType(sixty) == 7);
             printf("Webcam H.264: keyframe %lu bytes, P-frame %lu bytes.\n",
                 (unsigned long)first.length, (unsigned long)second.length);
         } else {
@@ -142,7 +151,7 @@ int main(void) {
         assert(([@[@"videoToolbox", @"coreImage"] containsObject:encoder.backend]));
         printf("Webcam encoder backend: %s (VideoToolbox status %d).\n",
             encoder.backend.UTF8String, encoder.hardwareStatus);
-        puts("Webcam encoder: crop, focus point mapping, tracking-center clamp, 16:9/9:16 JPEG sizes, H.264 access units and 24 fps rebuild passed.");
+        puts("Webcam encoder: crop, focus point mapping, tracking-center clamp, 16:9/9:16 JPEG sizes, H.264 access units and 24/60 fps rebuilds passed.");
     }
     return 0;
 }

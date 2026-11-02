@@ -35,12 +35,21 @@ NS_ASSUME_NONNULL_BEGIN
     includeProcessedJPEG:(BOOL)includeJPEG diagnostic:(NSDictionary * _Nullable * _Nullable)diagnostic
     error:(NSError **)error;
 - (NSDictionary *)rawCompatibilityForOutput:(AVCapturePhotoOutput *)output;
-// Selects the best real-time 4:3 format at the requested frame rate. The
-// capture session owner must wrap this call in begin/commitConfiguration.
+// Selects the best real-time 4:3 format at the requested frame rate, or the
+// closest one when no 4:3 format reaches it (60 fps is 16:9 1920x1080 on the
+// A10). The capture session owner must wrap this call in begin/commitConfiguration.
 - (nullable NSDictionary *)configureVideoFormatAtFPS:(NSInteger)fps error:(NSError **)error;
 // Locks the active format to a new fixed rate without changing the format, so
 // manual exposure and focus survive. NO when the format cannot run at fps.
 - (BOOL)applyFrameRate:(NSInteger)fps error:(NSError **)error;
+// Exposure and focus as they are now, for restoreExposureFocus: after a format
+// change (setting activeFormat makes AVFoundation reset the manual values).
+- (NSDictionary<NSString *, NSNumber *> *)exposureFocusSnapshot;
+// Reapplies a snapshot to the active format, clamping ISO and exposure time
+// to its limits (60 fps cannot expose longer than 1/60 s). Returns what was
+// applied, with clampedISO/clampedShutter when a value had to move.
+- (NSDictionary<NSString *, id> *)restoreExposureFocus:(NSDictionary<NSString *, NSNumber *> *)snapshot
+    completion:(nullable void (^)(void))completion;
 @end
 
 NS_ASSUME_NONNULL_END

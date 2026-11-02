@@ -224,11 +224,14 @@ static BOOL M7Fail(NSError **error, NSString *reason) {
     AVCaptureDeviceFormat *bestFourThirds = nil;
     AVCaptureDeviceFormat *bestFallback = nil;
     int64_t bestFourScore = LLONG_MIN, bestFallbackScore = LLONG_MIN;
+    double bestFourMaxRate = 0, bestFallbackMaxRate = 0;
     NSUInteger compatible = 0;
     for (AVCaptureDeviceFormat *format in device.formats) {
         BOOL supportsFPS = NO;
+        double maxRate = 0;
         for (AVFrameRateRange *range in format.videoSupportedFrameRateRanges) {
-            if (range.minFrameRate <= fps && range.maxFrameRate >= fps) { supportsFPS = YES; break; }
+            maxRate = MAX(maxRate, range.maxFrameRate);
+            if (range.minFrameRate <= fps && range.maxFrameRate >= fps) supportsFPS = YES;
         }
         if (!supportsFPS) continue;
         CMVideoDimensions size = CMVideoFormatDescriptionGetDimensions(format.formatDescription);
@@ -243,8 +246,14 @@ static BOOL M7Fail(NSError **error, NSString *reason) {
         int64_t budget = 1920LL * 1440LL;
         int64_t resolutionScore = pixels <= budget ? pixels : budget - (pixels - budget);
         int64_t score = resolutionScore - (int64_t)(fabs(ratio - 4.0/3.0) * 1000000.0);
-        if (fourThirds && score > bestFourScore) { bestFourScore = score; bestFourThirds = format; }
-        if (score > bestFallbackScore) { bestFallbackScore = score; bestFallback = format; }
+        // On a tie, the format with the lowest top rate wins: the 120/240 fps
+        // ones bin the sensor for slow motion and look softer at 60.
+        if (fourThirds && (score > bestFourScore || (score == bestFourScore && maxRate < bestFourMaxRate))) {
+            bestFourScore = score; bestFourThirds = format; bestFourMaxRate = maxRate;
+        }
+        if (score > bestFallbackScore || (score == bestFallbackScore && maxRate < bestFallbackMaxRate)) {
+            bestFallbackScore = score; bestFallback = format; bestFallbackMaxRate = maxRate;
+        }
     }
     AVCaptureDeviceFormat *selected = bestFourThirds ?: bestFallback;
     if (!selected) {
@@ -260,7 +269,8 @@ static BOOL M7Fail(NSError **error, NSString *reason) {
     } @finally { [device unlockForConfiguration]; }
     CMVideoDimensions size = CMVideoFormatDescriptionGetDimensions(selected.formatDescription);
     NSInteger width = MAX(size.width, size.height), height = MIN(size.width, size.height);
-    return @{ @"width":@(width), @"height":@(height), @"fps":@(fps),
+    return @{ @"width":@(width), @"height":@(height), @"fps":@(fps), @"aspect":selected == bestFourThirds ? @"4:3" :
+        fabs((double)width / height - 16.0/9.0) < .035 ? @"16:9" : @"other",
         @"fourThirds":@(selected == bestFourThirds), @"compatibleFormats":@(compatible),
         @"pixelFormat":@(CMFormatDescriptionGetMediaSubType(selected.formatDescription)),
         @"minISO":@(selected.minISO), @"maxISO":@(selected.maxISO),
@@ -283,5 +293,69 @@ static BOOL M7Fail(NSError **error, NSString *reason) {
     device.activeVideoMaxFrameDuration = frameDuration;
     [device unlockForConfiguration];
     return YES;
+}
+
+- (NSDictionary<NSString *, NSNumber *> *)exposureFocusSnapshot {
+    AVCaptureDevice *d = self.device;
+    return @{ @"exposureMode":@(d.exposureMode), @"ISO":@(d.ISO),
+        @"seconds":@(CMTimeGetSeconds(d.exposureDuration)), @"bias":@(d.exposureTargetBias),
+        @"focusMode":@(d.focusMode), @"lensPosition":@(d.lensPosition) };
+}
+
+- (NSDictionary<NSString *, id> *)restoreExposureFocus:(NSDictionary<NSString *, NSNumber *> *)snapshot
+    completion:(void (^)(void))completion {
+    AVCaptureDevice *d = self.device;
+    AVCaptureDeviceFormat *f = d.activeFormat;
+    NSMutableDictionary *applied = [NSMutableDictionary new];
+    AVCaptureExposureMode exposure = (AVCaptureExposureMode)snapshot[@"exposureMode"].integerValue;
+    AVCaptureFocusMode focus = (AVCaptureFocusMode)snapshot[@"focusMode"].integerValue;
+    // Both completion handlers must fire before the caller is told the sensor settled.
+    dispatch_group_t group = dispatch_group_create();
+    if (![d lockForConfiguration:nil]) {
+        // The caller waits on completion to clear its pending flags.
+        if (completion) dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), completion);
+        return @{ @"restored":@NO };
+    }
+    @try {
+        if (exposure == AVCaptureExposureModeCustom && [d isExposureModeSupported:AVCaptureExposureModeCustom]) {
+            float iso = snapshot[@"ISO"].floatValue;
+            float clampedISO = MIN(f.maxISO, MAX(f.minISO, iso));
+            CMTime duration = CMTimeMakeWithSeconds(snapshot[@"seconds"].doubleValue, 1000000000);
+            BOOL clampedShutter = NO;
+            if (CMTimeCompare(duration, f.minExposureDuration) < 0) { duration = f.minExposureDuration; clampedShutter = YES; }
+            if (CMTimeCompare(duration, f.maxExposureDuration) > 0) { duration = f.maxExposureDuration; clampedShutter = YES; }
+            dispatch_group_enter(group);
+            [d setExposureModeCustomWithDuration:duration ISO:clampedISO completionHandler:^(__unused CMTime t) {
+                dispatch_group_leave(group);
+            }];
+            applied[@"ISO"] = @(clampedISO); applied[@"seconds"] = @(CMTimeGetSeconds(duration));
+            applied[@"clampedISO"] = @(clampedISO != iso); applied[@"clampedShutter"] = @(clampedShutter);
+        } else if (exposure == AVCaptureExposureModeLocked && [d isExposureModeSupported:exposure]) {
+            d.exposureMode = exposure;
+        } else if ([d isExposureModeSupported:AVCaptureExposureModeContinuousAutoExposure]) {
+            d.exposureMode = AVCaptureExposureModeContinuousAutoExposure;
+            float bias = MIN(d.maxExposureTargetBias, MAX(d.minExposureTargetBias, snapshot[@"bias"].floatValue));
+            if (bias != 0) {
+                dispatch_group_enter(group);
+                [d setExposureTargetBias:bias completionHandler:^(__unused CMTime t) { dispatch_group_leave(group); }];
+            }
+            applied[@"bias"] = @(bias);
+        }
+        if (focus == AVCaptureFocusModeLocked && d.isLockingFocusWithCustomLensPositionSupported) {
+            // Manual focus and AF-L are both a locked lens; keep its position.
+            float position = MIN(1.f, MAX(0.f, snapshot[@"lensPosition"].floatValue));
+            dispatch_group_enter(group);
+            [d setFocusModeLockedWithLensPosition:position completionHandler:^(__unused CMTime t) {
+                dispatch_group_leave(group);
+            }];
+            applied[@"lensPosition"] = @(position);
+        } else if ([d isFocusModeSupported:AVCaptureFocusModeContinuousAutoFocus]) {
+            d.focusMode = AVCaptureFocusModeContinuousAutoFocus;
+        }
+    } @finally { [d unlockForConfiguration]; }
+    if (completion) dispatch_group_notify(group, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), completion);
+    applied[@"restored"] = @YES;
+    applied[@"exposureMode"] = @(exposure); applied[@"focusMode"] = @(focus);
+    return applied;
 }
 @end

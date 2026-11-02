@@ -28,6 +28,7 @@ FOUNDATION_EXPORT CGSize M7WebcamOutputSize(M7WebcamCodec codec, BOOL vertical, 
 // AVCaptureDevice point of interest (landscape, Home button on the right).
 FOUNDATION_EXPORT CGPoint M7CameraMountDevicePoint(M7CameraMount mount, CGPoint bufferPoint);
 FOUNDATION_EXPORT int32_t M7WebcamH264BitRate(CGSize outputSize);
+FOUNDATION_EXPORT int32_t M7WebcamH264BitRateForFrameRate(CGSize outputSize, NSUInteger fps);
 
 // Converts one VideoToolbox H.264 sample (AVCC, length-prefixed NAL units) to
 // an Annex-B access unit. Keyframes are prefixed with SPS/PPS so a client can

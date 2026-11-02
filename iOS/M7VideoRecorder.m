@@ -49,7 +49,8 @@ static NSError *M7VideoRecorderError(NSInteger code, NSString *message) {
         fileType:AVFileTypeQuickTimeMovie error:&error];
     if (!writer) return error ?: M7VideoRecorderError(3, @"Não foi possível criar o gravador de vídeo.");
     NSInteger pixels = (NSInteger)dimensions.width * dimensions.height;
-    NSInteger bitRate = MAX(6000000, MIN(24000000, pixels * 6));
+    // Half again at 60 fps: twice the frames, but each differs less from the last.
+    NSInteger bitRate = MAX(6000000, MIN(24000000, pixels * 6 * (self.frameRate > 30 ? 3 : 2) / 2));
     NSDictionary *compression = @{AVVideoAverageBitRateKey:@(bitRate),
         AVVideoExpectedSourceFrameRateKey:@(self.frameRate),
         AVVideoMaxKeyFrameIntervalKey:@(self.frameRate),

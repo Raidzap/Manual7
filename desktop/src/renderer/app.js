@@ -248,6 +248,14 @@ function applyState(envelope) {
   // M7 0.7.10 and later; a recording keeps one rate from start to finish.
   setSegmentEnabled("frameRate", runtime.connected && Boolean(state.frameRate) && available.frameRate !== false &&
     !state.videoRecording && !state.videoProcessing);
+  // 60 fps needs M7 0.7.11 (the first to report videoFormats). Crossing 30 fps
+  // swaps the sensor format, which the iPhone refuses while the webcam is on.
+  const webcamOn = Boolean(state.webcam?.requested || state.webcam?.enabled);
+  for (const button of $("frameRate").querySelectorAll("button")) {
+    const crosses = (Number(button.dataset.value) > 30) !== (Number(state.frameRate) > 30);
+    if ((button.dataset.value === "60" && !Array.isArray(state.videoFormats)) || (crosses && webcamOn))
+      button.disabled = true;
+  }
 
   const isoSlider = $("isoSlider");
   if (untouched(isoSlider) && limits.minISO > 0 && limits.maxISO > limits.minISO && actual.ISO > 0) {
@@ -287,6 +295,9 @@ function applyState(envelope) {
   $("jpegSize").disabled = Boolean(state.raw) || state.captureMode !== "photo" || Boolean(state.captureBusy);
   $("videoFormat").value = state.videoFormat || "both";
   $("videoFormat").disabled = !available.videoFormat;
+  // At 60 fps the master is 16:9 and only the Reframe native to the mount is offered.
+  for (const option of $("videoFormat").options)
+    option.disabled = Array.isArray(state.videoFormats) && !state.videoFormats.includes(option.value);
   $("trackingToggle").checked = Boolean(state.tracking);
   $("trackingToggle").disabled = !available.tracking;
 
@@ -655,6 +666,7 @@ function bindControls() {
           // The preview keeps running: the iPhone restarts the H.264 stream on a keyframe.
           await window.manual7.setControl("frameRate", Number(next));
           message(next === "24" ? "24 fps fixos, visual de cinema. Para o borrão natural, use obturador perto de 1/50." :
+            next === "60" ? "60 fps fixos em 16:9 (1920 × 1080). Obturador até 1/60; Reframe só no formato nativo." :
             "30 fps fixos.");
           setTimeout(pollState, 180);
         } catch (error) {

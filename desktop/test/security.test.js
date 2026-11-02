@@ -51,3 +51,11 @@ test("taxa de quadros: 30 ou 24 fps, desativada sem suporte no iPhone", () => {
   assert.match(app, /setSegmentEnabled\("frameRate", runtime\.connected && Boolean\(state\.frameRate\)/);
   assert.match(app, /"cameraMount", "frameRate"\]\)/);
 });
+
+test("60 fps: só com M7 0.7.11, bloqueado com a webcam e Reframe limitado", () => {
+  const app = fs.readFileSync(path.join(root, "src/renderer/app.js"), "utf8");
+  assert.match(html, /data-value="60"/);
+  assert.match(app, /button\.dataset\.value === "60" && !Array\.isArray\(state\.videoFormats\)/);
+  assert.match(app, /crosses && webcamOn/);
+  assert.match(app, /option\.disabled = Array\.isArray\(state\.videoFormats\) && !state\.videoFormats\.includes\(option\.value\)/);
+});

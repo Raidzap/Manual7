@@ -89,10 +89,10 @@ O formato é `set CONTROLE VALOR`:
 | `focusPoint` | objeto `{"x": 0…1, "y": 0…1}`, origem no canto superior esquerdo do frame publicado pela webcam (ou do frame inteiro da câmera com a webcam parada); move o foco AF e a medição AUTO para o ponto; modos manuais e bloqueados não mudam |
 | `raw` | `true`, `false` |
 | `jpegLongEdge` | `0`, `3264`, `2560`, `2048`, `1600`, `1280`; `0` significa Original |
-| `videoFormat` | `horizontal`, `vertical`, `both` |
+| `videoFormat` | `horizontal`, `vertical`, `both`; a 60 fps só o formato nativo da montagem (`horizontal` em paisagem, `vertical` em retrato). `state.videoFormats` lista os aceitos agora |
 | `webcamFormat` | `horizontal`, `vertical`; requer webcam parada |
 | `cameraMount` | `landscape`, `landscapeInverted`, `portrait`; requer webcam e gravação paradas |
-| `frameRate` | `30`, `24`; taxa fixa do modo Vídeo, usada pela gravação e pela webcam. Muda na hora, inclusive com a webcam ligada; bloqueado durante a gravação |
+| `frameRate` | `30`, `24`, `60`; taxa fixa do modo Vídeo, usada pela gravação e pela webcam. Entre 24 e 30 muda na hora, inclusive com a webcam ligada; para ou de `60` troca o formato para 16:9 e exige a webcam desligada. Bloqueado durante a gravação |
 | `tracking` | `true`, `false` |
 | `peaking` | `true`, `false` |
 | `peakingThreshold` | número de `0.03` a `0.6` |

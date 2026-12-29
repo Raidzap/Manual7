@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Manual7
+Comment=Camera com controles manuais
+Exec=m7camera
+Icon=dev.manual7.camera
+Categories=AudioVideo;Video;Photography;
+Terminal=false
+StartupNotify=true

@@ -46,6 +46,8 @@ Q_SIGNALS:
     void activeChanged();
     void touched(const QString &name); // vazio: tudo ao automatico
     void failed(const QString &text);
+    void slideRequested(const QString &name, double position); // o mesmo que arrastar e soltar
+    void galleryRequested();
     void tapRequested(const QString &name); // o mesmo que tocar no item do painel
     void peakingRequested(double threshold); // negativo desliga
 

@@ -5,6 +5,7 @@
 #include "tapfocus.h"
 
 #include <QDir>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QJsonDocument>
@@ -31,6 +32,10 @@ namespace {
 QString socketPath()
 {
     QString dir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    // Uma sessao SSH pode nao ter XDG_RUNTIME_DIR; a pasta e a mesma.
+    const QString own = QStringLiteral("/run/user/%1").arg(::getuid());
+    if (qEnvironmentVariableIsEmpty("XDG_RUNTIME_DIR") && QFileInfo(own).isWritable())
+        dir = own;
     if (dir.isEmpty())
         dir = QDir::tempPath();
     return dir + QLatin1String("/dev.manual7.camera");
@@ -73,7 +78,21 @@ int main(int argc, char **argv)
         return 0;
     }
     if (argc > 1 && (!strcmp(argv[1], "--help") || !strcmp(argv[1], "-h"))) {
-        printf("Usage: m7camera [--cmd \"m7 on|off, set NAME VALUE, peak 0..1|-1, tap NAME, focus X Y [lock], auto, photo, camera NAME, state\"]\nThe live picture of this device's cameras; the shutter saves a photo to Pictures.\n");
+        printf("Usage: m7camera [--cmd \"m7 on|off, set NAME VALUE, peak 0..1|-1, tap NAME, slide NAME 0..1, focus X Y [lock], auto, photo, gallery, camera NAME, state\"]\nThe live picture of this device's cameras; the shutter saves a photo to Pictures.\n");
+        return 0;
+    }
+
+    if (argc > 2 && !strcmp(argv[1], "--cmd")) {
+        QCoreApplication app(argc, argv); // sem tela: serve tambem por SSH
+        QLocalSocket socket;
+        socket.connectToServer(socketPath());
+        if (!socket.waitForConnected(500)) {
+            fprintf(stderr, "m7camera: not running\n");
+            return 1;
+        }
+        socket.write(QByteArray(argv[2]) + '\n');
+        while (socket.state() == QLocalSocket::ConnectedState && socket.waitForReadyRead(2000)) {}
+        fputs(socket.readAll().constData(), stdout);
         return 0;
     }
 
@@ -87,19 +106,6 @@ int main(int argc, char **argv)
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Manual7"));
     QGuiApplication::setDesktopFileName(QStringLiteral("dev.manual7.camera"));
     QGuiApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("org.orchardlinux.camera")));
-
-    if (argc > 2 && !strcmp(argv[1], "--cmd")) {
-        QLocalSocket socket;
-        socket.connectToServer(socketPath());
-        if (!socket.waitForConnected(500)) {
-            fprintf(stderr, "m7camera: not running\n");
-            return 1;
-        }
-        socket.write(QByteArray(argv[2]) + '\n');
-        while (socket.state() == QLocalSocket::ConnectedState && socket.waitForReadyRead(2000)) {}
-        fputs(socket.readAll().constData(), stdout);
-        return 0;
-    }
 
     if (forwardToRunning())
         return 0;
@@ -164,6 +170,10 @@ int main(int argc, char **argv)
                     Q_EMIT tapFocus.requested(w[1].toDouble(), w[2].toDouble(), w.value(3) == QLatin1String("lock"));
                 else if (w[0] == QLatin1String("auto"))
                     manual.automatic();
+                else if (w[0] == QLatin1String("slide") && w.size() == 3)
+                    Q_EMIT manual.slideRequested(w[1], w[2].toDouble());
+                else if (w[0] == QLatin1String("gallery"))
+                    Q_EMIT manual.galleryRequested();
                 else if (w[0] == QLatin1String("photo"))
                     controller.takePhoto();
                 else if (w[0] == QLatin1String("camera") && w.size() == 2)

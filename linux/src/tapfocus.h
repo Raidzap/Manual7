@@ -39,6 +39,7 @@ private:
     void onFrame(const Nv12Frame &frame);
     void setState(const QString &state);
     void moveLens(int position);
+    void search(const Nv12Frame &frame);
     void meter(const Nv12Frame &frame);
     void finish(const Nv12Frame &frame);
     void watchScene(const Nv12Frame &frame);
@@ -52,9 +53,11 @@ private:
     int m_before = -1, m_brightnessFrom = 6;
     FocusSweep m_sweep;
     QElapsedTimer m_since, m_total, m_changedSince;
-    int m_wait = 0, m_measured = 0, m_skip = 0;
-    double m_sum = 0;
-    const int m_settle;
+    int m_skip = 0;
+    // Relogio dos quadros, em ms de m_total.
+    qint64 m_moved = 0, m_ahead = -1, m_last = 0;
+    bool m_far = false; // o ultimo movimento atravessou boa parte do curso
+    double m_period = 33;
     const bool m_log, m_trace;
     QList<double> m_scene;
 };

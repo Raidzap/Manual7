@@ -75,6 +75,7 @@ private:
     void onReadable();
     void finishStill(const QString &error);
     void restorePreview();
+    bool startStillWithoutTorch(const Mode &still, QString *error);
     void finishRecording(const QString &reason = {});
 
     int m_fd = -1;

@@ -95,6 +95,23 @@ private Q_SLOTS:
             QVERIFY(!args.contains(QLatin1String(arg)));
     }
 
+    void allMediaNewestFirst()
+    {
+        QTemporaryDir pictures, videos;
+        auto make = [](const QString &path, int age) {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QVERIFY(f.setFileTime(QDateTime::currentDateTime().addSecs(-age), QFileDevice::FileModificationTime));
+        };
+        make(pictures.filePath("Photo a.jpg"), 300);
+        make(pictures.filePath("Photo b.jpg"), 100);
+        make(pictures.filePath("other.jpg"), 0);
+        make(videos.filePath("Video c.mp4"), 200);
+        QCOMPARE(allMedia(pictures.path(), videos.path()),
+                 QStringList({pictures.filePath("Photo b.jpg"), videos.filePath("Video c.mp4"), pictures.filePath("Photo a.jpg")}));
+        QVERIFY(allMedia(QStringLiteral("/nonexistent"), QStringLiteral("/nonexistent")).isEmpty());
+    }
+
     void ffmpegArguments()
     {
         QCOMPARE(ffmpegRotationFilter(0), QString());

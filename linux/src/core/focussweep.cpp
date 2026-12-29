@@ -1,6 +1,7 @@
 #include "focussweep.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace omacam {
 
@@ -40,6 +41,7 @@ void FocusSweep::start(int min, int max)
     m_max = max;
     m_step = qMax(1, (max - min + 1) / 8);
     m_index = 0;
+    m_extra = 0;
     m_fine = false;
     m_queue.clear();
     m_samples.clear();
@@ -54,20 +56,61 @@ void FocusSweep::feed(double sharpness)
         return;
     m_samples.append({position(), sharpness});
     ++m_index;
-    if (running() || m_fine)
+    if (running())
         return;
-    m_fine = true;
-    const int centre = best(), small = qMax(1, m_step / 4);
-    for (int p = centre - 3 * small; p <= centre + 3 * small; p += small)
-        if (p >= m_min && p <= m_max && p != centre)
+    const int small = qMax(1, m_step / 4);
+    auto add = [this](int p) {
+        const bool known = std::any_of(m_samples.cbegin(), m_samples.cend(), [p](const auto &s) { return s.first == p; });
+        if (p >= m_min && p <= m_max && !known)
             m_queue.append(p);
+    };
+    if (!m_fine) {
+        m_fine = true;
+        const int centre = estimate();
+        for (int p : {centre - small, centre, centre + small})
+            add(p);
+        return;
+    }
+    // O melhor ainda esta na ponta do trecho fino: segue mais um pouco.
+    if (m_extra++ < 3) {
+        const int top = peak();
+        add(top - small);
+        if (!running())
+            add(top + small);
+    }
 }
 
-int FocusSweep::best() const
+int FocusSweep::peak() const
 {
     const auto it = std::max_element(m_samples.cbegin(), m_samples.cend(),
                                      [](const auto &a, const auto &b) { return a.second < b.second; });
     return it == m_samples.cend() ? m_min : it->first;
+}
+
+int FocusSweep::best() const
+{
+    return m_fine && !running() ? estimate() : peak();
+}
+
+int FocusSweep::estimate() const
+{
+    auto sorted = m_samples;
+    std::sort(sorted.begin(), sorted.end());
+    const int top = peak();
+    for (int i = 1; i + 1 < sorted.size(); ++i) {
+        if (sorted[i].first != top)
+            continue;
+        // Parabola no logaritmo: exata para um pico em forma de sino.
+        const double x0 = sorted[i - 1].first, x1 = top, x2 = sorted[i + 1].first;
+        const double y0 = std::log(qMax(1e-9, sorted[i - 1].second)), y1 = std::log(qMax(1e-9, sorted[i].second)),
+                     y2 = std::log(qMax(1e-9, sorted[i + 1].second));
+        const double a = (x1 - x0) * (y1 - y2), b = (x1 - x2) * (y1 - y0);
+        if (std::abs(a - b) < 1e-12)
+            return top;
+        const double x = x1 - 0.5 * ((x1 - x0) * a - (x1 - x2) * b) / (a - b);
+        return int(std::lround(qBound(x0, x, x2)));
+    }
+    return top;
 }
 
 bool FocusSweep::conclusive() const
@@ -76,7 +119,7 @@ bool FocusSweep::conclusive() const
         return false;
     const auto [lo, hi] = std::minmax_element(m_samples.cbegin(), m_samples.cend(),
                                               [](const auto &a, const auto &b) { return a.second < b.second; });
-    return hi->second > lo->second * 1.25;
+    return hi->second > lo->second * 1.6;
 }
 
 } // namespace omacam

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(m7camera VERSION 0.1.0 DESCRIPTION "Manual7 camera for Omarchy A" LANGUAGES C CXX)
+project(m7camera VERSION 0.1.1 DESCRIPTION "Manual7 camera for Omarchy A" LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -60,7 +60,7 @@ if(OMACAM_BUILD_APP)
         VERSION 1.0
         # Not build/Omacam: on a case-insensitive disk that is the program.
         OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/qml/Omacam
-        QML_FILES qml/Main.qml qml/M7Panel.qml qml/FocusSquare.qml
+        QML_FILES qml/Main.qml qml/M7Panel.qml qml/FocusSquare.qml qml/Gallery.qml
     )
     target_compile_definitions(m7camera PRIVATE OMACAM_VERSION="${PROJECT_VERSION}")
     target_link_libraries(m7camera PRIVATE omacam_core Qt6::Gui Qt6::GuiPrivate Qt6::Quick Qt6::DBus)

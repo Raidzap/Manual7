@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$(realpath "$0")")/.."
 H=${IPHONE:-iphone}
-tar cz linux Core | ssh "$H" 'mkdir -p ~/.cache/m7-build && cd ~/.cache/m7-build && rm -rf fonte && mkdir fonte && tar xzm -C fonte'
+tar cz linux Core | ssh "$H" 'mkdir -p ~/.cache/m7-build && cd ~/.cache/m7-build && rm -rf fonte && mkdir fonte && tar xz -C fonte'
 ssh "$H" "TESTES=${TESTES:-OFF} bash -s" <<'R'
 set -eo pipefail
 T=~/.cache/m7-build; cd $T

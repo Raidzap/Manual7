@@ -14,20 +14,23 @@ private Q_SLOTS:
     void findsPeak_data()
     {
         QTest::addColumn<int>("peak");
-        for (int p : {0, 7, 50, 100, 128, 201, 250, 255})
-            QTest::newRow(qPrintable(QString::number(p))) << p;
+        QTest::addColumn<double>("width");
+        for (double w : {18.0, 25.0, 40.0, 70.0})
+            for (int p = 0; p <= 255; p += 5)
+                QTest::newRow(qPrintable(QStringLiteral("%1/%2").arg(p).arg(w))) << p << w;
     }
     void findsPeak()
     {
         QFETCH(int, peak);
+        QFETCH(double, width);
         FocusSweep s;
         s.start(0, 255);
         int steps = 0;
         while (s.running() && ++steps < 100)
-            s.feed(0.01 + std::exp(-std::pow((s.position() - peak) / 40.0, 2)));
+            s.feed(0.01 + std::exp(-std::pow((s.position() - peak) / width, 2)));
         QVERIFY(steps <= 16);
         QVERIFY(s.conclusive());
-        QVERIFY2(std::abs(s.best() - peak) <= 8, qPrintable(QString::number(s.best())));
+        QVERIFY2(std::abs(s.best() - peak) <= 4, qPrintable(QString::number(s.best())));
     }
     void flatWallIsInconclusive()
     {

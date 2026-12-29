@@ -4,6 +4,10 @@ Os controles manuais do tweak Manual7 em um app de câmera para o **iPhone 7 Plu
 
 O botão **M7** abre o painel. O primeiro toque em um item o seleciona; com **PEAK** ou **LUZ** já selecionado, outro toque liga ou desliga. Fechar o painel ou sair do app devolve a câmera ao automático.
 
+Ao arrastar o **FOCO**, o focus peaking aparece sozinho e some 1,5 s depois de soltar. O item **PEAK** o mantém sempre ligado. Ele só aparece na prévia, nunca na foto ou no vídeo.
+
+Tocar na miniatura abre a galeria do app: deslize para passar, e use pinça ou dois toques para ampliar.
+
 ## Tocar para focar
 
 - Tocar na imagem foca naquele ponto e ajusta a exposição em até 1 EV. Uma mudança grande na cena devolve o foco e a exposição ao automático.
@@ -11,7 +15,7 @@ O botão **M7** abre o painel. O primeiro toque em um item o seleciona; com **PE
 - Segurar trava foco e exposição (**AE/AF LOCK**) até o próximo toque.
 - Com o painel M7 aberto, o toque ajusta só o foco, que fica manual.
 
-O driver não aceita um ponto de foco. O app percorre as posições da lente e mede a nitidez em volta do toque, o que leva cerca de 2 segundos. Mover o iPhone durante a busca ou focar em uma superfície lisa ou muito escura pode dar resultado errado.
+O driver não aceita um ponto de foco. O app percorre as posições da lente e mede a nitidez em volta do toque, o que leva cerca de 0,7 segundo na 1× e 1,3 na 2×. Mover o iPhone durante a busca ou focar em uma superfície lisa ou muito escura pode dar resultado errado.
 
 ## Estado
 
@@ -26,15 +30,13 @@ O driver não aceita um ponto de foco. O app percorre as posições da lente e m
 | RAW/DNG | O driver `t8010-isp` não oferece |
 | Reframe, rastreamento, API remota e webcam | Não portados |
 
-Problema conhecido: a barra de título da janela continua visível.
-
 ## Compilar e instalar
 
 Com o iPhone acessível por SSH, no PC:
 
     IPHONE=usuario@endereco ./compilar.sh
 
-A [release linux-v0.1.0](https://github.com/Raidzap/Manual7/releases/tag/linux-v0.1.0) traz o app compilado para aarch64: extraia e rode `./instalar.sh` no iPhone. Ele depende do Qt 6.12; com outra versão, compile.
+A [release linux-v0.1.1](https://github.com/Raidzap/Manual7/releases/tag/linux-v0.1.1) traz o app compilado para aarch64: extraia e rode `./instalar.sh` no iPhone. Ele depende do Qt 6.12; com outra versão, compile.
 
 Para compilar no aparelho são necessários `gcc cmake ninja qt6-base qt6-declarative qt6-shadertools`. O app é instalado em `~/.local`, sem `sudo`. `TESTES=ON` também compila e roda os testes.
 

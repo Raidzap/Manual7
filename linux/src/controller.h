@@ -75,13 +75,15 @@ public:
     Q_INVOKABLE void switchCamera();
     Q_INVOKABLE void toggleLens();
     Q_INVOKABLE void takePhoto();
-    Q_INVOKABLE void openLastPhoto();
     Q_INVOKABLE void triggerShutter();
     Q_INVOKABLE void setCaptureMode(int mode);
     Q_INVOKABLE void cycleTimer();
     Q_INVOKABLE void setGridEnabled(bool enabled);
     Q_INVOKABLE void cancelCountdown();
     void setLastPhoto(const QString &path);
+    // Fotos e videos deste app, do mais novo ao mais antigo.
+    Q_INVOKABLE QStringList media() const;
+    Q_INVOKABLE void openFile(const QString &path);
     // O no da camera que esta transmitindo, ou vazio.
     QString streamingDevice() const { return m_started && !m_asleep && m_current >= 0 ? m_cameras[m_current].id : QString(); }
     // For scripts (the D-Bus "camera" action): show the camera NAME names

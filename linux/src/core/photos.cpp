@@ -6,6 +6,9 @@
 #include <QStandardPaths>
 #include <QVarLengthArray>
 
+#include <algorithm>
+#include <utility>
+
 namespace omacam {
 
 QString picturesDirectory()
@@ -49,6 +52,17 @@ QString latestMedia(const QString &pictures, const QString &videos)
     if (movies.isEmpty()) return images.first().absoluteFilePath();
     return images.first().lastModified() >= movies.first().lastModified()
         ? images.first().absoluteFilePath() : movies.first().absoluteFilePath();
+}
+
+QStringList allMedia(const QString &pictures, const QString &videos)
+{
+    QFileInfoList files = QDir(pictures).entryInfoList({QStringLiteral("Photo *.jpg")}, QDir::Files)
+        + QDir(videos).entryInfoList({QStringLiteral("Video *.mp4")}, QDir::Files);
+    std::sort(files.begin(), files.end(), [](const QFileInfo &a, const QFileInfo &b) { return a.lastModified() > b.lastModified(); });
+    QStringList out;
+    for (const QFileInfo &f : std::as_const(files))
+        out.append(f.absoluteFilePath());
+    return out;
 }
 
 QImage cropSquare(const QImage &image)

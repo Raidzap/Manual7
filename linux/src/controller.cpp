@@ -508,7 +508,7 @@ void Controller::onStillDone(int token, const QString &path, QSize size, const Q
         Q_EMIT photoSaved(path, size);
     } else {
         log(QStringLiteral("photo failed: %1").arg(error));
-        Q_EMIT toast(QStringLiteral("Couldn't take the photo"));
+        Q_EMIT toast(QStringLiteral("A foto não foi salva: %1").arg(error));
         Q_EMIT photoFailed(error);
     }
     endPhoto();
@@ -527,26 +527,19 @@ void Controller::setLastPhoto(const QString &path)
     Q_EMIT lastPhotoChanged();
 }
 
-void Controller::openLastPhoto()
+QStringList Controller::media() const
 {
-    if (!m_lastPhoto.isLocalFile() || !QFileInfo::exists(m_lastPhoto.toLocalFile()))
-        return;
-    // Only where an image viewer is the default for JPEG; asked without
-    // waiting for the answer.
-    const QString xdgMime = QStandardPaths::findExecutable(QStringLiteral("xdg-mime"));
+    QString videos = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
+    if (videos.isEmpty())
+        videos = QDir::homePath() + QLatin1String("/Videos");
+    return allMedia(picturesDirectory(), videos);
+}
+
+void Controller::openFile(const QString &path)
+{
     const QString xdgOpen = QStandardPaths::findExecutable(QStringLiteral("xdg-open"));
-    if (xdgMime.isEmpty() || xdgOpen.isEmpty())
-        return;
-    auto *query = new QProcess(this);
-    const QString file = m_lastPhoto.toLocalFile();
-    connect(query, &QProcess::finished, this, [query, xdgOpen, file] {
-        if (!query->readAllStandardOutput().trimmed().isEmpty())
-            QProcess::startDetached(xdgOpen, {file});
-        query->deleteLater();
-    });
-    connect(query, &QProcess::errorOccurred, query, &QObject::deleteLater);
-    QTimer::singleShot(3000, query, [query] { query->kill(); });
-    query->start(xdgMime, {QStringLiteral("query"), QStringLiteral("default"), QStringLiteral("image/jpeg")});
+    if (!xdgOpen.isEmpty() && QFileInfo::exists(path))
+        QProcess::startDetached(xdgOpen, {path});
 }
 
 } // namespace omacam

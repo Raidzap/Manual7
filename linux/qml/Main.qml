@@ -12,6 +12,8 @@ Window {
     // The whole screen to start with (the compositor maximizes it anyway).
     width: Screen.width > 0 ? Screen.width : 414
     height: Screen.height > 0 ? Screen.height : 872
+    // Sem moldura: o labwc nao desenha a barra de titulo.
+    flags: Qt.Window | Qt.FramelessWindowHint
     visibility: Window.Maximized
     color: "black"
     title: "Manual7"
@@ -26,7 +28,7 @@ Window {
         id: frame
         anchors.fill: parent
         visible: controller.available && !controller.demo
-        peaking: m7.open && m7.peaking ? m7.threshold : -1
+        peaking: m7.showPeaking ? m7.threshold : -1
         transform: Scale {
             origin.x: frame.width / 2
             xScale: controller.mirrored ? -1 : 1
@@ -236,7 +238,7 @@ Window {
                 MouseArea {
                     anchors.fill: parent
                     anchors.margins: -8
-                    onClicked: controller.openLastPhoto()
+                    onClicked: gallery.open()
                 }
             }
 
@@ -373,5 +375,15 @@ Window {
                 toastTimer.restart()
             }
         }
+    }
+
+    Gallery {
+        id: gallery
+        anchors.fill: parent
+        z: 10
+    }
+    Connections {
+        target: manual
+        function onGalleryRequested() { gallery.open() }
     }
 }

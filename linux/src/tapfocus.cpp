@@ -10,8 +10,14 @@
 namespace omacam {
 
 namespace {
-constexpr int FirstMoveMs = 220;    // a lente pode atravessar todo o curso
-constexpr int FramesPerStep = 2;
+// Medido no iPhone 7 Plus, do comando ate o quadro chegar ao app. A 1x (60 fps)
+// a posicao antiga vale ate 26 ms e a nova desde 62 ms, qualquer que seja o curso.
+constexpr int FastFrameMs = 22;
+constexpr int StillOldMs = 26;
+constexpr int SettledFastMs = 62;
+constexpr int SettledFarMs = 95;    // salto longo: a lente passa do ponto e volta
+constexpr int NextMoveMs = 44;      // no terceiro quadro
+constexpr int SettledSlowMs = 125;  // a 2x (30 fps), um movimento por vez
 constexpr int SceneSettleMs = 1200; // foco e exposicao assentam antes da referencia
 constexpr int SceneChangedMs = 600; // mudanca que dura, nao uma mao passando
 
@@ -35,7 +41,6 @@ QList<double> sceneGrid(const Nv12Frame &f)
 TapFocus::TapFocus(Manual *manual, QObject *parent)
     : QObject(parent)
     , m_manual(manual)
-    , m_settle(qEnvironmentVariableIsSet("M7_FOCUS_SETTLE") ? qEnvironmentVariableIntValue("M7_FOCUS_SETTLE") : 90)
     , m_log(qEnvironmentVariableIntValue("M7_FOCUS_LOG") >= 1)
     , m_trace(qEnvironmentVariableIntValue("M7_FOCUS_LOG") == 2)
 {
@@ -66,6 +71,7 @@ void TapFocus::setState(const QString &state)
 void TapFocus::cancel()
 {
     m_scene.clear();
+    m_period = 33; // outra lente pode ter outra taxa de quadros
     setState(QStringLiteral("idle"));
 }
 
@@ -74,8 +80,6 @@ void TapFocus::moveLens(int position)
     m_own = true;
     m_manual->set(QStringLiteral("focus"), position);
     m_own = false;
-    m_measured = 0;
-    m_sum = 0;
     m_since.start();
 }
 
@@ -103,7 +107,9 @@ bool TapFocus::focusAt(double x, double y, bool lock)
     if (m_focus) {
         m_sweep.start(range[0].toInt(), range[1].toInt());
         moveLens(m_sweep.position());
-        m_wait = qMax(m_settle, FirstMoveMs);
+        m_moved = m_last = 0;
+        m_far = true;
+        m_ahead = -1;
     }
     m_state.clear(); // outro toque durante a busca tambem avisa a tela
     setState(QStringLiteral("searching"));
@@ -157,20 +163,45 @@ void TapFocus::onFrame(const Nv12Frame &f)
             finish(f);
         return;
     }
-    if (m_since.elapsed() < m_wait)
-        return;
-    const QRect r = region(f);
-    m_sum += regionSharpness(reinterpret_cast<const uchar *>(f.yData.constData()), f.width, r.x(), r.y(), r.width(), r.height());
-    if (++m_measured < FramesPerStep)
-        return;
-    const int from = m_sweep.position();
-    m_sweep.feed(m_sum / m_measured);
-    if (!m_sweep.running()) {
-        finish(f);
-        return;
+    search(f);
+}
+
+void TapFocus::search(const Nv12Frame &f)
+{
+    const qint64 now = m_total.elapsed();
+    if (m_last > 0)
+        m_period += (qBound(5.0, double(now - m_last), 80.0) - m_period) * 0.3;
+    m_last = now;
+    const bool fast = m_period < FastFrameMs;
+    if (now - m_moved >= (!fast ? SettledSlowMs : m_far ? SettledFarMs : SettledFastMs)) {
+        if (m_ahead >= 0 && now - m_ahead > StillOldMs) {
+            // Faltou o quadro desta posicao, e a lente ja foi para outra: repete.
+            moveLens(m_sweep.position());
+            m_moved = now;
+            m_ahead = -1;
+            return;
+        }
+        const int from = m_sweep.position();
+        const QRect r = region(f);
+        m_sweep.feed(regionSharpness(reinterpret_cast<const uchar *>(f.yData.constData()), f.width, r.x(), r.y(), r.width(), r.height()));
+        if (!m_sweep.running()) {
+            finish(f);
+            return;
+        }
+        if (m_ahead >= 0) {
+            m_moved = m_ahead;
+            m_ahead = -1;
+            m_far = false;
+        } else {
+            moveLens(m_sweep.position());
+            m_moved = now;
+            m_far = std::abs(m_sweep.position() - from) > 48;
+        }
     }
-    moveLens(m_sweep.position());
-    m_wait = std::abs(m_sweep.position() - from) > 64 ? qMax(m_settle, FirstMoveMs) : m_settle;
+    if (fast && !m_far && m_ahead < 0 && now - m_moved >= NextMoveMs && m_sweep.next() >= 0) {
+        moveLens(m_sweep.next());
+        m_ahead = now;
+    }
 }
 
 void TapFocus::finish(const Nv12Frame &f)

@@ -415,7 +415,7 @@ void CameraWorker::takeStill(int token, const Mode &still, int rotation, const Q
     m_stillSwitched = !(still == m_preview);
     if (m_stillSwitched) {
         QString error;
-        if (!startStream(still, &error))
+        if (!startStream(still, &error) && !startStillWithoutTorch(still, &error))
             finishStill(error);
     } else {
         m_stillSize = QSize(m_width, m_height);
@@ -610,6 +610,31 @@ void CameraWorker::onReadable()
             Q_EMIT self->stillDone(token, error.isEmpty() ? path : QString(), size, error);
         });
     }
+#endif
+}
+
+// O t8010-isp so aumenta a memoria da camera (a foto de 12 MP pede mais que a
+// previa) reiniciando o firmware, e a lanterna acesa impede: REQBUFS responde
+// EBUSY em toda foto ate ela apagar. Apaga, abre o modo da foto e reacende;
+// a memoria continua grande, entao isso acontece no maximo uma vez.
+bool CameraWorker::startStillWithoutTorch(const Mode &still, QString *error)
+{
+#ifdef __linux__
+    v4l2_control torch = {};
+    torch.id = V4L2_CID_FLASH_LED_MODE;
+    if (m_fd < 0 || xioctl(m_fd, VIDIOC_G_CTRL, &torch) < 0 || torch.value != V4L2_FLASH_LED_MODE_TORCH)
+        return false;
+    torch.value = V4L2_FLASH_LED_MODE_NONE;
+    if (xioctl(m_fd, VIDIOC_S_CTRL, &torch) < 0)
+        return false;
+    const bool started = startStream(still, error);
+    torch.value = V4L2_FLASH_LED_MODE_TORCH;
+    xioctl(m_fd, VIDIOC_S_CTRL, &torch);
+    return started;
+#else
+    Q_UNUSED(still);
+    Q_UNUSED(error);
+    return false;
 #endif
 }
 

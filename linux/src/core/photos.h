@@ -21,6 +21,8 @@ QString stillPath(const QString &directory, const QDateTime &when = QDateTime::c
 QString latestPhoto(const QString &directory);
 QString videoPath(const QString &directory, const QDateTime &when = QDateTime::currentDateTime());
 QString latestMedia(const QString &pictures, const QString &videos);
+// Todas, da mais nova a mais antiga.
+QStringList allMedia(const QString &pictures, const QString &videos);
 QImage cropSquare(const QImage &image);
 QString ffmpegRotationFilter(int rotation);
 enum class RecordingAudio { Silent, Alsa, Pulse };

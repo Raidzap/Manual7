@@ -18,6 +18,8 @@ public:
     void start(int min, int max);
     bool running() const { return m_index < m_queue.size(); }
     int position() const { return m_queue.value(m_index); } // onde medir agora
+    // A seguinte, se ja for conhecida: a lente pode ir antes da medida chegar.
+    int next() const { return m_queue.value(m_index + 1, -1); }
     void feed(double sharpness);                            // a medida nessa posicao
     int best() const;
     // Falso quando o recorte nao tem contraste para decidir (parede lisa).
@@ -25,7 +27,10 @@ public:
     QList<QPair<int, double>> samples() const { return m_samples; }
 
 private:
-    int m_min = 0, m_max = 0, m_step = 0, m_index = 0;
+    int peak() const;     // a melhor medida
+    int estimate() const; // o pico da curva pelos tres pontos em volta do melhor
+
+    int m_min = 0, m_max = 0, m_step = 0, m_index = 0, m_extra = 0;
     bool m_fine = false;
     QList<int> m_queue;
     QList<QPair<int, double>> m_samples;

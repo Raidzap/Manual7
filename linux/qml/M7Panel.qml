@@ -6,7 +6,14 @@ import Omacam
 Item {
     id: panel
     readonly property bool open: manual.active
-    property bool peaking: false
+    property bool peaking: false       // ligado pelo item PEAK: fica ate desligar
+    property bool assist: false        // so enquanto o dedo ajusta o FOCO
+    readonly property bool showPeaking: open && (peaking || assist)
+    onOpenChanged: assist = false
+    onSelectedChanged: assist = false
+    Timer { id: assistEnd; interval: 1500; onTriggered: panel.assist = false }
+    function hold() { if (selected === "focus") { assistEnd.stop(); assist = true } }
+    function release() { if (assist) assistEnd.restart() }
     property real threshold: 0.12      // limiar do Sobel, 0.02 a 0.40
     property string selected: "gain"
     readonly property var v: manual.values
@@ -58,6 +65,10 @@ Item {
     Connections {
         target: manual
         function onTapRequested(name) { panel.tap(name) }
+        function onSlideRequested(name, position) {
+            if (panel.selected !== name) panel.tap(name)
+            if (panel.selected === name) { panel.hold(); panel.move(position); panel.release() }
+        }
         function onPeakingRequested(value) { panel.peaking = value >= 0; if (value >= 0) panel.threshold = value }
     }
     // A outra lente pode nao ter foco ou lanterna.
@@ -112,7 +123,9 @@ Item {
             anchors { fill: parent; leftMargin: -12; rightMargin: -12 }
             preventStealing: true
             function go(x) { at = Math.max(0, Math.min(1, (x - 12) / slider.width)); panel.move(at) }
-            onPressed: mouse => go(mouse.x)
+            onPressed: mouse => { panel.hold(); go(mouse.x) }
+            onReleased: panel.release()
+            onCanceled: panel.release()
             onPositionChanged: mouse => go(mouse.x)
         }
     }
